@@ -687,6 +687,20 @@ private enum OpenCodexUsageSnapshotReference {
                         modelsDevCacheRoot: modelsDevCacheRoot) != nil
                 })
         }
+        let entriesByTimestamp = Dictionary(grouping: windowed, by: \.timestamp)
+        let quotaSlices = entriesByTimestamp.keys.sorted().map { timestamp in
+            let entries = entriesByTimestamp[timestamp] ?? []
+            let tokens = entries.compactMap(\.resolvedTotalTokens)
+            let costs = entries.compactMap {
+                Self.listPriceUSD(entry: $0, customPricing: customPricing, modelsDevCacheRoot: modelsDevCacheRoot)
+            }
+            return CostUsageTimedEntry(
+                timestamp: timestamp,
+                totalTokens: tokens.isEmpty ? nil : CheckedSum.integers(tokens),
+                costUSD: costs.isEmpty ? nil : costs.reduce(0, +),
+                tokensAreComplete: tokens.count == entries.count,
+                costIsComplete: costs.count == entries.count)
+        }
         let todayEntry = CostUsageTokenSnapshot.entry(
             in: daily,
             forLocalDayContaining: now,
@@ -714,6 +728,7 @@ private enum OpenCodexUsageSnapshotReference {
             daily: daily,
             sessions: Array(sessionRows.prefix(64)),
             hourly: hourly,
+            quotaSlices: quotaSlices,
             updatedAt: now)
     }
 

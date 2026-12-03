@@ -3298,3 +3298,7 @@
 "Partial estimated cost (USD)" = "Gedeeltelijke geschatte kosten (USD)";
 "Invitations" = "Uitnodigingen";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "Vraag de eigenaar van de ruimte om een nieuwe uitnodiging te maken in de instellingen onder ‘Members & Devices’.";
+
+"Last 5 hours" = "Afgelopen 5 uur";
+"Last 24 hours" = "Afgelopen 24 uur";
+"No timestamped usage in this range." = "Geen gebruiksgegevens met tijdstempel in deze periode.";

@@ -25,7 +25,7 @@ struct SpendDashboardTrendPanel: View {
                     Text(self.activeSection == .hourly ? self.activeSection.title : L("Estimated spend"))
                         .font(.headline)
                     Spacer()
-                    if !self.hourlyDays.isEmpty {
+                    if self.group.rollingWindow == nil, !self.hourlyDays.isEmpty {
                         Picker(L("Usage & Spend"), selection: self.$selection) {
                             Text(SpendDashboardTrendSection.daily.pickerTitle).tag(SpendDashboardTrendSection.daily)
                             Text(SpendDashboardTrendSection.hourly.pickerTitle).tag(SpendDashboardTrendSection.hourly)
@@ -37,7 +37,7 @@ struct SpendDashboardTrendPanel: View {
                         .accessibilityIdentifier("spend-dashboard-trend-picker")
                     }
                 }
-                if self.activeSection == .hourly, let day = self.day {
+                if self.group.rollingWindow == nil, self.activeSection == .hourly, let day = self.day {
                     self.dayNavigation(day)
                 } else {
                     HStack {
@@ -88,6 +88,9 @@ struct SpendDashboardTrendPanel: View {
 
     private var scopeText: String {
         let scope = self.focusedInterval.map { $0.start...$0.end } ?? self.group.chartDomain
+        if self.group.rollingWindow != nil {
+            return "\(self.dateText(scope.lowerBound)) – \(self.dateText(scope.upperBound)) · \(L("Hour"))"
+        }
         let unit = SpendTrendChartModel.overviewUnit(in: scope, calendar: self.group.calendar)
         let grouping = unit == .month ? L("Monthly") : unit == .weekOfYear ? L("Weekly") : L("Daily")
         return "\(self.dateText(scope.lowerBound)) – "
@@ -95,7 +98,7 @@ struct SpendDashboardTrendPanel: View {
     }
 
     private var activeSection: SpendDashboardTrendSection {
-        self.hourlyDays.isEmpty ? .daily : self.selection
+        self.group.rollingWindow != nil ? .hourly : self.hourlyDays.isEmpty ? .daily : self.selection
     }
 
     private var hourlyDays: [Date] {
@@ -103,7 +106,7 @@ struct SpendDashboardTrendPanel: View {
     }
 
     private var day: Date? {
-        SpendTrendChartModel.focusedDay(self.focusedDay, group: self.group)
+        self.group.rollingWindow == nil ? SpendTrendChartModel.focusedDay(self.focusedDay, group: self.group) : nil
     }
 
     private func dayNavigation(_ day: Date) -> some View {
@@ -179,10 +182,12 @@ struct SpendDashboardTrendPanel: View {
     }
 
     private func dateText(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(
+        let text = date.formatted(Date.FormatStyle(
             locale: codexBarLocalizedLocale(),
             calendar: self.group.calendar,
             timeZone: self.group.timeZone).year().month(.abbreviated).day())
+        return self.group.rollingWindow == nil ? text
+            : "\(text) \(SpendTrendChartModel.clockText(date, calendar: self.group.calendar))"
     }
 }
 
@@ -273,15 +278,7 @@ struct SpendTrendChart: View {
         let topIDs = spendTopOfStackIDs(for: model.segments, key: \.date, id: \.id, stackEnd: \.end)
         return Chart {
             ForEach(model.segments) { point in
-                BarMark(
-                    x: .value(
-                        self.groupingText(model),
-                        point.date,
-                        unit: model.unit,
-                        calendar: self.group.calendar),
-                    yStart: .value(L("Estimated spend"), point.start),
-                    yEnd: .value(L("Estimated spend"), point.end),
-                    width: .ratio(0.72))
+                self.barMark(point, model: model)
                     .foregroundStyle(Color(nsColor: SpendChartPalette.color(
                         sourceID: point.sourceID, provider: point.provider, providers: self.group.providers)))
                     .cornerRadius(0)
@@ -292,7 +289,7 @@ struct SpendTrendChart: View {
                     .accessibilityValue(self.costText(point.cost, sourceID: point.sourceID))
             }
             if let date = (self.inspectedDate ?? self.pinnedDate).flatMap({ model.inspectionDate(at: $0) }) {
-                RuleMark(x: .value(self.groupingText(model), self.center(of: date, unit: model.unit)))
+                RuleMark(x: .value(self.groupingText(model), self.center(of: date, model: model)))
                     .foregroundStyle(.secondary.opacity(0.45))
             }
         }
@@ -428,6 +425,28 @@ struct SpendTrendChart: View {
         .accessibilityIdentifier("spend-trend-inspection")
     }
 
+    @ChartContentBuilder
+    private func barMark(_ point: SpendTrendChartModel.Segment, model: SpendTrendChartModel) -> some ChartContent {
+        if model.isRollingWindow, let interval = model.interval(at: point.date) {
+            RectangleMark(
+                xStart: .value(L("Hour"), interval.start.addingTimeInterval(interval.duration * 0.14)),
+                xEnd: .value(L("Hour"), interval.end.addingTimeInterval(-interval.duration * 0.14)),
+                yStart: .value(L("Estimated spend"), point.start),
+                yEnd: .value(L("Estimated spend"), point.end))
+        } else if model.isRollingWindow {
+            // An exact event at an hour-aligned upper boundary has no elapsed bucket width.
+            PointMark(x: .value(L("Hour"), point.date), y: .value(L("Estimated spend"), point.end))
+                .symbolSize(10)
+        } else {
+            BarMark(
+                x: .value(
+                    self.groupingText(model), point.date, unit: model.unit, calendar: self.group.calendar),
+                yStart: .value(L("Estimated spend"), point.start),
+                yEnd: .value(L("Estimated spend"), point.end),
+                width: .ratio(0.72))
+        }
+    }
+
     private func inspectionRows(_ bucket: SpendTrendChartModel.Bucket?) -> some View {
         ForEach(bucket?.segments ?? []) { segment in
             HStack(spacing: 5) {
@@ -457,8 +476,8 @@ struct SpendTrendChart: View {
         return model.inspectionDate(at: date)
     }
 
-    private func center(of date: Date, unit: Calendar.Component) -> Date {
-        guard let interval = self.group.calendar.dateInterval(of: unit, for: date)
+    private func center(of date: Date, model: SpendTrendChartModel) -> Date {
+        guard let interval = model.interval(at: date)
         else { return date }
         return interval.start.addingTimeInterval(interval.duration / 2)
     }

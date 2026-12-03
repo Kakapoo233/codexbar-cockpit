@@ -8,7 +8,8 @@ struct SpendDashboardPeriodSidebar: View {
 
     private var periods: [CostReportingPeriod] {
         var periods: [CostReportingPeriod] = [
-            .rolling(days: 7), .rolling(days: 30), .rolling(days: 90), .monthToDate, .allTime,
+            .lastFiveHours, .last24Hours, .rolling(days: 7), .rolling(days: 30), .rolling(days: 90), .monthToDate,
+            .allTime,
         ]
         if !periods.contains(self.selection) {
             periods.append(self.selection)
@@ -28,7 +29,7 @@ struct SpendDashboardPeriodSidebar: View {
                     self.selection = period
                 } label: {
                     HStack(spacing: 6) {
-                        Text(Self.title(for: period))
+                        self.label(for: period)
                             .font(.system(size: 13, weight: selected ? .semibold : .regular))
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -58,8 +59,23 @@ struct SpendDashboardPeriodSidebar: View {
         .accessibilityIdentifier("spend-dashboard-range-sidebar")
     }
 
+    @ViewBuilder
+    private func label(for period: CostReportingPeriod) -> some View {
+        if let duration = period.rollingDuration {
+            ViewThatFits(in: .horizontal) {
+                Text(Self.title(for: period)).fixedSize()
+                Text(Duration.seconds(duration).formatted(
+                    .units(allowed: [.hours], width: .abbreviated).locale(codexBarLocalizedLocale())))
+            }
+        } else {
+            Text(Self.title(for: period))
+        }
+    }
+
     private static func title(for period: CostReportingPeriod) -> String {
         switch period {
+        case .lastFiveHours: L("Last 5 hours")
+        case .last24Hours: L("Last 24 hours")
         case let .rolling(days): spendDashboardDayRangeText(days)
         case .monthToDate: L("Month to date")
         case .allTime: L("All")

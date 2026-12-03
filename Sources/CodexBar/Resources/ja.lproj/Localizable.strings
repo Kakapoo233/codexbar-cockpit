@@ -3305,3 +3305,7 @@
 "Partial estimated cost (USD)" = "一部の推定費用（USD）";
 "Invitations" = "招待";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "スペースの所有者に、設定の「Members & Devices」で新しい招待を作成するよう依頼してください。";
+
+"Last 5 hours" = "過去5時間";
+"Last 24 hours" = "過去24時間";
+"No timestamped usage in this range." = "この期間に時刻付きの使用記録はありません。";

@@ -3307,3 +3307,7 @@
 "Partial estimated cost (USD)" = "Perkiraan biaya sebagian (USD)";
 "Invitations" = "Undangan";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "Minta pemilik ruang membuat undangan baru di bagian “Members & Devices” pada pengaturan.";
+
+"Last 5 hours" = "5 jam terakhir";
+"Last 24 hours" = "24 jam terakhir";
+"No timestamped usage in this range." = "Tidak ada data penggunaan bertanda waktu dalam rentang ini.";

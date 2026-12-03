@@ -205,6 +205,18 @@ struct SpendDashboardPane: View {
             self.isVisible = isActive
             self.synchronizeCodexCostCatchUp()
         }
+        .task(id: self.isVisible && self.controller.selectedPeriod.rollingDuration != nil) {
+            guard self.isVisible, self.controller.selectedPeriod.rollingDuration != nil else { return }
+            self.controller.refreshRollingWindow()
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(60))
+                } catch {
+                    return
+                }
+                self.controller.refreshRollingWindow()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             self.controller.refreshDateWindow()
         }
@@ -421,7 +433,7 @@ struct SpendDashboardPane: View {
 
     @ViewBuilder
     private var content: some View {
-        if self.settings.costUsageEnabled,
+        if self.settings.costUsageEnabled, self.controller.selectedPeriod.rollingDuration == nil,
            let configuration = self.controller.configuration,
            let currency = spendDashboardCodexDetailPlaceholderCurrency(
                configuration: configuration,
@@ -469,7 +481,8 @@ struct SpendDashboardPane: View {
                     requestedDays: self.controller.model.requestedDays,
                     hidePersonalInfo: self.settings.hidePersonalInfo,
                     detailSelection: self.detailSelection(for: group.id),
-                    supportsCodexDetails: self.controller.configuration?.supportsCodexDetails == true
+                    supportsCodexDetails: group.rollingWindow == nil && self.controller.configuration?
+                        .supportsCodexDetails == true
                         && (group.currencyCode == "USD" || group.currencyCode == self.detailCurrency),
                     onSelectDay: { self.controller.selectDay($0) },
                     onClearSelectedDay: {
@@ -750,7 +763,9 @@ struct SpendDashboardCurrencySection: View {
                 selection: self.$selectedTrendSection,
                 onSelectDay: self.onSelectDay,
                 onClearSelectedDay: self.onClearSelectedDay)
-            SpendDailyLedger(group: self.group)
+            if self.group.rollingWindow == nil {
+                SpendDailyLedger(group: self.group)
+            }
         }
         .environment(\.timeZone, self.group.timeZone)
         .environment(\.calendar, self.group.calendar)
@@ -1232,6 +1247,8 @@ private struct SpendDashboardSourceFilter: View {
 }
 
 struct SpendDashboardExportPayload: Encodable, Sendable {
+    let windowStart: Date?
+    let windowEnd: Date?
     let requestedDays: Int
     let selectedDay: Date?
     let groups: [Group]
@@ -1275,6 +1292,8 @@ struct SpendDashboardExportPayload: Encodable, Sendable {
 
     static func make(model: SpendDashboardModel, hiddenSourceIDs: [String]) -> Self {
         Self(
+            windowStart: model.rollingWindow?.lowerBound,
+            windowEnd: model.rollingWindow?.upperBound,
             requestedDays: model.requestedDays,
             selectedDay: model.selectedDay,
             groups: model.groups.map { group in
@@ -1322,7 +1341,11 @@ enum SpendDashboardJSONExporter {
             SpendDashboardExportPayload.make(model: model, hiddenSourceIDs: hiddenSourceIDs))
     }
 
-    static func defaultFilename(days: Int) -> String {
+    static func defaultFilename(days: Int, rollingWindow: ClosedRange<Date>? = nil) -> String {
+        if let rollingWindow {
+            let hours = Int(rollingWindow.upperBound.timeIntervalSince(rollingWindow.lowerBound) / 3600)
+            return "codexbar-spend-last-\(hours)-hours.json"
+        }
         if days >= SpendDashboardSource.scanDays {
             return "codexbar-spend-all-time.json"
         }
@@ -1359,7 +1382,7 @@ enum SpendDashboardJSONExporter {
             NSSound.beep()
             return false
         }
-        let filename = self.defaultFilename(days: model.requestedDays)
+        let filename = self.defaultFilename(days: model.requestedDays, rollingWindow: model.rollingWindow)
         let url: URL?
         if let chooseDestination {
             url = chooseDestination(filename)
@@ -1467,6 +1490,19 @@ func spendDashboardHistoryCaption(
     } else {
         parts.append(L("Local estimated history"))
     }
-    parts.append(spendDashboardCoverageText(covered: group.coveredDayCount, requested: requestedDays))
+    if let window = group.rollingWindow {
+        let format = Date.FormatStyle(
+            date: .abbreviated,
+            time: .shortened,
+            locale: codexBarLocalizedLocale(),
+            calendar: group.calendar,
+            timeZone: group.timeZone)
+        parts.append(window.lowerBound.formatted(format) + " – " + window.upperBound.formatted(format))
+        if group.totalCost == nil, group.totalTokens == nil {
+            parts.append(L("No timestamped usage in this range."))
+        }
+    } else {
+        parts.append(spendDashboardCoverageText(covered: group.coveredDayCount, requested: requestedDays))
+    }
     return parts.joined(separator: " · ")
 }

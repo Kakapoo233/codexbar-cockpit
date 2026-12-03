@@ -1,7 +1,7 @@
 import CodexBarCore
 import Foundation
 
-/// Calendar-time projection of recorded quota observations, independent of reset-cycle menu summaries.
+/// Timestamp projection of recorded quota observations, independent of reset-cycle menu summaries.
 struct SpendPlanHistoryTimelineModel {
     struct Point: Identifiable, Equatable {
         let capturedAt: Date
@@ -45,8 +45,10 @@ struct SpendPlanHistoryTimelineModel {
         }.sorted(by: PlanUtilizationHistoryEntry.precedes) : []
         let earliest = entries.first(where: { Self.validPercent($0.usedPercent) })?.capturedAt ?? reference
         let bounds = period.bounds(now: reference, calendar: calendar, earliest: earliest)
-        let end = calendar.date(byAdding: .day, value: 1, to: bounds.upperBound)
-            ?? reference.addingTimeInterval(1)
+        let end = period.rollingDuration != nil
+            ? bounds.upperBound
+            : (calendar.date(byAdding: .day, value: 1, to: bounds.upperBound)
+                ?? reference.addingTimeInterval(1))
         let domain = bounds.lowerBound...max(end, bounds.lowerBound.addingTimeInterval(1))
         let samples = Self.samples(entries, in: domain)
         var segment = 0
@@ -93,7 +95,7 @@ struct SpendPlanHistoryTimelineModel {
     {
         var result: [Sample] = []
         var breakBefore = false
-        for entry in entries where entry.capturedAt >= domain.lowerBound && entry.capturedAt < domain.upperBound {
+        for entry in entries where domain.contains(entry.capturedAt) {
             guard Self.validPercent(entry.usedPercent) else {
                 breakBefore = true
                 continue

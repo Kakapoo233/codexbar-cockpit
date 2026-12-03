@@ -87,7 +87,9 @@ struct ShareStatsCardView: View {
                     .foregroundStyle(self.secondary)
                 ForEach(self.payload.currencies.prefix(2)) { currency in
                     HStack(alignment: .firstTextBaseline) {
-                        Text("\(currency.currencyCode) · \(currency.coveredDayCount)/\(self.coverageDenominator)")
+                        Text(self.payload.rollingWindow == nil
+                            ? "\(currency.currencyCode) · \(currency.coveredDayCount)/\(self.coverageDenominator)"
+                            : currency.currencyCode)
                             .font(.system(size: 17, weight: .semibold, design: .rounded))
                             .foregroundStyle(self.secondary)
                         Spacer()
@@ -126,7 +128,7 @@ struct ShareStatsCardView: View {
                     ShareStatsProviderRow(
                         rank: index + 1,
                         provider: provider,
-                        days: self.payload.days,
+                        days: self.payload.rollingWindow == nil ? self.payload.days : nil,
                         color: ShareStatsPalette.color(at: index))
                 }
                 if self.payload.providers.count > self.providerDisplayLimit {
@@ -174,15 +176,17 @@ struct ShareStatsCardView: View {
     }
 
     private var isAllTime: Bool {
-        self.payload.days >= SpendDashboardSource.scanDays
+        ShareStatsFormatting.isAllTime(self.payload)
     }
 
     private var periodLabel: String {
-        self.isAllTime ? L("ALL") : L("%d DAYS", self.payload.days)
+        ShareStatsFormatting.rollingDuration(self.payload)
+            ?? (self.isAllTime ? L("ALL") : L("%d DAYS", self.payload.days))
     }
 
     private var spendLabel: String {
-        self.isAllTime ? L("ALL-TIME SPEND") : L("%d-DAY SPEND", self.payload.days)
+        if self.payload.rollingWindow != nil { return L("Spend") }
+        return self.isAllTime ? L("ALL-TIME SPEND") : L("%d-DAY SPEND", self.payload.days)
     }
 
     private var trackedTokensText: String {
@@ -285,7 +289,7 @@ private struct ShareStatsModelRow: View {
 private struct ShareStatsProviderRow: View {
     let rank: Int
     let provider: ShareStatsProviderPayload
-    let days: Int
+    let days: Int?
     let color: Color
 
     var body: some View {
@@ -334,8 +338,8 @@ private struct ShareStatsProviderRow: View {
         }
         if let cost = self.provider.estimatedCost, cost.isFinite {
             metrics.append("~\(ShareStatsFormatting.currency(cost, code: self.provider.currencyCode))")
-            if self.provider.coveredDayCount < self.days {
-                metrics.append(L("%d/%dd", self.provider.coveredDayCount, self.days))
+            if let days = self.days, self.provider.coveredDayCount < days {
+                metrics.append(L("%d/%dd", self.provider.coveredDayCount, days))
             }
         } else {
             metrics.append(L("Spend unavailable"))

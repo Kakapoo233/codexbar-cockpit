@@ -4,6 +4,31 @@ import Testing
 @testable import CodexBarCore
 
 struct SpendPlanUsageRangeTests {
+    @MainActor
+    @Test(arguments: [
+        (CostReportingPeriod.lastFiveHours, 5.0),
+        (CostReportingPeriod.last24Hours, 24.0),
+    ])
+    func `short range details include exact endpoints and exclude observations outside the rolling interval`(
+        example: (CostReportingPeriod, Double)) throws
+    {
+        let now = try Self.date("2026-11-01T08:34:56Z").addingTimeInterval(0.625)
+        let start = now.addingTimeInterval(-example.1 * 3600)
+        let first = Self.entry(start, used: 10)
+        let latest = Self.entry(now, used: 20)
+        let history = PlanUtilizationSeriesHistory(name: .session, windowMinutes: 300, entries: [
+            Self.entry(start.addingTimeInterval(-0.001), used: 5),
+            first,
+            latest,
+            Self.entry(now.addingTimeInterval(0.001), used: 30),
+        ])
+        let filtered = try SpendPlanUsageSection.filterHistories(
+            [history], period: example.0, now: now, calendar: Self.calendar("America/New_York"))
+        #expect(filtered.first?.entries == [first, latest])
+        #expect(filtered.first?.name == .session)
+        #expect(filtered.first?.windowMinutes == 300)
+    }
+
     @Test(arguments: [63, 2160, 17520])
     func `long range bars and hover widths fit their sample spacing`(count: Int) {
         for width: CGFloat in [320, 800] {

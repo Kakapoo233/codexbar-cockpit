@@ -10,6 +10,7 @@ struct SpendPlanHistoryTimelineView: View {
     private let models: [String: SpendPlanHistoryTimelineModel]
     private let emptyModel: SpendPlanHistoryTimelineModel
     private let calendar: Calendar
+    private let rollingDuration: TimeInterval?
     @State private var selectedSeriesID: String?
     @State private var inspectedDate: Date?
 
@@ -23,6 +24,7 @@ struct SpendPlanHistoryTimelineView: View {
     {
         self.provider = provider
         self.calendar = calendar
+        self.rollingDuration = period.rollingDuration
         let series = PlanUtilizationHistoryChartMenuView.visibleSeries(
             histories: histories, provider: provider, snapshot: snapshot)
         self.visibleSeries = series
@@ -52,6 +54,7 @@ struct SpendPlanHistoryTimelineView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L("cockpit_plan_history_title")).font(.subheadline.weight(.semibold))
             Text(self.rangeText(model.domain)).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("spend-plan-history-range")
             if self.visibleSeries.count > 1 {
                 Picker(selection: Binding(
@@ -118,12 +121,24 @@ struct SpendPlanHistoryTimelineView: View {
         }
         .chartYAxisLabel(L("Usage remaining"))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 5)) { value in
+            AxisMarks(values: self.axisValues) { value in
                 AxisGridLine()
                 AxisTick()
                 AxisValueLabel {
                     if let date = value.as(Date.self) {
-                        Text(self.axisDateText(date, domain: model.domain))
+                        if self.rollingDuration != nil {
+                            VStack(spacing: 1) {
+                                Text(self.axisDateText(date, domain: model.domain))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: true)
+                                if let timeZone = self.axisTimeZoneText(date, domain: model.domain) {
+                                    Text(timeZone).lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                                }
+                            }
+                        } else {
+                            Text(self.axisDateText(date, domain: model.domain))
+                        }
                     }
                 }
             }
@@ -157,16 +172,44 @@ struct SpendPlanHistoryTimelineView: View {
         .accessibilityValue(self.rangeText(model.domain) + " · " + codexBarLocalizedInteger(model.sampleCount))
     }
 
-    private func rangeText(_ range: ClosedRange<Date>) -> String {
-        self.dateText(range.lowerBound) + " – " + self.dateText(range.upperBound.addingTimeInterval(-0.001))
+    var axisHourStride: Int? {
+        self.rollingDuration.map { $0 <= 5 * 3600 ? 1 : 4 }
     }
 
-    private func axisDateText(_ date: Date, domain: ClosedRange<Date>) -> String {
+    private var axisValues: AxisMarkValues {
+        if let stride = self.axisHourStride { return .stride(by: .hour, count: stride) }
+        return .automatic(desiredCount: 5)
+    }
+
+    func rangeText(_ range: ClosedRange<Date>) -> String {
+        if self.rollingDuration != nil {
+            return self.dateText(range.lowerBound, includesTime: true)
+                + " – " + self.dateText(range.upperBound, includesTime: true)
+        }
+        return self.dateText(range.lowerBound) + " – " + self.dateText(range.upperBound.addingTimeInterval(-0.001))
+    }
+
+    func axisDateText(_ date: Date, domain: ClosedRange<Date>) -> String {
         let isSingleDay = self.calendar.isDate(
             domain.lowerBound, inSameDayAs: domain.upperBound.addingTimeInterval(-0.001))
-        var style = isSingleDay
-            ? Date.FormatStyle.dateTime.hour().minute()
-            : Date.FormatStyle.dateTime.month(.abbreviated).day()
+        var style = if self.rollingDuration != nil {
+            Date.FormatStyle.dateTime.hour().minute(.twoDigits)
+        } else if isSingleDay {
+            Date.FormatStyle.dateTime.hour().minute()
+        } else {
+            Date.FormatStyle.dateTime.month(.abbreviated).day()
+        }
+        style.locale = codexBarLocalizedLocale()
+        style.timeZone = self.calendar.timeZone
+        return date.formatted(style)
+    }
+
+    func axisTimeZoneText(_ date: Date, domain: ClosedRange<Date>) -> String? {
+        guard self.rollingDuration != nil,
+              self.calendar.timeZone.secondsFromGMT(for: domain.lowerBound)
+              != self.calendar.timeZone.secondsFromGMT(for: domain.upperBound)
+        else { return nil }
+        var style = Date.FormatStyle().timeZone(.specificName(.short))
         style.locale = codexBarLocalizedLocale()
         style.timeZone = self.calendar.timeZone
         return date.formatted(style)
@@ -174,7 +217,12 @@ struct SpendPlanHistoryTimelineView: View {
 
     private func dateText(_ date: Date, includesTime: Bool = false) -> String {
         var style = Date.FormatStyle.dateTime.year().month(.abbreviated).day()
-        if includesTime { style = style.hour().minute() }
+        if includesTime {
+            style = style.hour().minute()
+            if self.rollingDuration != nil {
+                style = style.minute(.twoDigits).second(.twoDigits).timeZone(.specificName(.short))
+            }
+        }
         style.locale = codexBarLocalizedLocale()
         style.timeZone = self.calendar.timeZone
         return date.formatted(style)

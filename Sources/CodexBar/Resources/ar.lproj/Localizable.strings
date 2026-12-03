@@ -3307,3 +3307,7 @@
 "Partial estimated cost (USD)" = "التكلفة التقديرية الجزئية (USD)";
 "Invitations" = "الدعوات";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "اطلب من مالك المساحة إنشاء دعوة جديدة في قسم «Members & Devices» ضمن الإعدادات.";
+
+"Last 5 hours" = "آخر ٥ ساعات";
+"Last 24 hours" = "آخر ٢٤ ساعة";
+"No timestamped usage in this range." = "لا توجد بيانات استخدام ذات طابع زمني خلال هذه الفترة.";

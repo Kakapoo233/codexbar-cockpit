@@ -3285,3 +3285,7 @@
 "Partial estimated cost (USD)" = "部分估算成本（美元）";
 "Invitations" = "邀請";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "請空間管理員在設定的「組員與裝置」中產生新邀請。";
+
+"Last 5 hours" = "近 5 小時";
+"Last 24 hours" = "近 1 天";
+"No timestamped usage in this range." = "此時段內沒有附時間記錄的用量資料。";

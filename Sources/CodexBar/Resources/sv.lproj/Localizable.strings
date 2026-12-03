@@ -3300,3 +3300,7 @@
 "Partial estimated cost (USD)" = "Uppskattad delkostnad (USD)";
 "Invitations" = "Inbjudningar";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "Be utrymmets ägare att skapa en ny inbjudan under ”Members & Devices” i inställningarna.";
+
+"Last 5 hours" = "Senaste 5 timmarna";
+"Last 24 hours" = "Senaste 24 timmarna";
+"No timestamped usage in this range." = "Inga tidsstämplade användningsuppgifter för perioden.";

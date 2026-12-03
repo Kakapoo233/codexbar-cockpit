@@ -53,6 +53,7 @@ struct ShareStatsCurrencyPayload: Sendable, Equatable, Identifiable {
 struct ShareStatsPayload: Sendable, Equatable {
     let days: Int
     let periodEnd: Date
+    let rollingWindow: ClosedRange<Date>?
     let periodEndTimeZone: TimeZone
     let providers: [ShareStatsProviderPayload]
     let topModels: [ShareStatsModelPayload]
@@ -70,10 +71,12 @@ struct ShareStatsPayload: Sendable, Equatable {
         totalTokens: Int?,
         hasPartialTokens: Bool = false,
         hasPartialModels: Bool = false,
-        periodEndTimeZone: TimeZone = .current)
+        periodEndTimeZone: TimeZone = .current,
+        rollingWindow: ClosedRange<Date>? = nil)
     {
         self.days = days
         self.periodEnd = periodEnd
+        self.rollingWindow = rollingWindow
         self.periodEndTimeZone = periodEndTimeZone
         self.providers = providers
         self.topModels = topModels
@@ -313,14 +316,15 @@ enum ShareStatsBuilder {
         let periodEnd = periodGroup.calendar.startOfDay(for: lastIncludedInstant)
         let payload = ShareStatsPayload(
             days: model.requestedDays,
-            periodEnd: periodEnd,
+            periodEnd: model.rollingWindow?.upperBound ?? periodEnd,
             providers: providers,
             topModels: topModels,
             currencies: currencies,
             totalTokens: totalTokens,
             hasPartialTokens: hasPartialTokens,
             hasPartialModels: hasPartialModels,
-            periodEndTimeZone: periodGroup.timeZone)
+            periodEndTimeZone: periodGroup.timeZone,
+            rollingWindow: model.rollingWindow)
         return payload.hasShareableData ? payload : nil
     }
 
@@ -397,7 +401,15 @@ enum ShareStatsFormatting {
     static func dataThrough(_ payload: ShareStatsPayload) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = payload.periodEndTimeZone
-        return self.dataThrough(payload.periodEnd, calendar: calendar)
+        guard payload.rollingWindow != nil else {
+            return self.dataThrough(payload.periodEnd, calendar: calendar)
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = codexBarLocalizedLocale()
+        formatter.setLocalizedDateFormatFromTemplate("MMM d, yyyy HH:mm z")
+        return formatter.string(from: payload.periodEnd)
     }
 
     static func dataThrough(_ date: Date, calendar: Calendar = .current) -> String {
@@ -410,11 +422,26 @@ enum ShareStatsFormatting {
     }
 
     static func isAllTime(_ payload: ShareStatsPayload) -> Bool {
-        payload.days >= SpendDashboardSource.scanDays
+        payload.rollingWindow == nil && payload.days >= SpendDashboardSource.scanDays
+    }
+
+    static func rollingDuration(_ payload: ShareStatsPayload) -> String? {
+        guard let window = payload.rollingWindow else { return nil }
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = codexBarLocalizedLocale()
+        formatter.calendar = calendar
+        // Elapsed hours must remain 24 hours across midnight and daylight-saving transitions.
+        formatter.allowedUnits = [.hour, .minute]
+        formatter.unitsStyle = .abbreviated
+        return formatter.string(from: window.upperBound.timeIntervalSince(window.lowerBound))
     }
 
     static func periodHeadline(_ payload: ShareStatsPayload) -> String {
-        self.isAllTime(payload)
+        if let duration = self.rollingDuration(payload) {
+            return L("mcp_window", duration)
+        }
+        return self.isAllTime(payload)
             ? L("My AI subscriptions · all time")
             : L("My AI subscriptions · last %d days", payload.days)
     }
@@ -439,6 +466,9 @@ enum ShareStatsFormatting {
                 let amount = L("%@ estimated", self.currency(value, code: currency.currencyCode))
                 return currency.isPartial ? L("%@ (partial)", amount) : amount
             } ?? L("Spend unavailable")
+            if payload.rollingWindow != nil {
+                return "\(currency.currencyCode): \(spend)"
+            }
             let coverage = self.coverageFraction(covered: currency.coveredDayCount, payload: payload)
             return L("%@: %@ · coverage %@", currency.currencyCode, spend, coverage)
         })
@@ -452,7 +482,9 @@ enum ShareStatsFormatting {
             } else {
                 metrics.append(L("Spend unavailable"))
             }
-            if provider.estimatedCost != nil, provider.coveredDayCount < payload.days {
+            if payload.rollingWindow == nil,
+               provider.estimatedCost != nil, provider.coveredDayCount < payload.days
+            {
                 metrics.append(self.coverageFraction(covered: provider.coveredDayCount, payload: payload))
             }
             let subscription = provider.subscriptionName.map { " · \($0)" } ?? ""

@@ -6,8 +6,10 @@ import Testing
 
 @MainActor
 struct SpendPlanUsageSectionTests {
-    @Test
-    func `new quota samples follow the current clock while cost tracking is disabled`() throws {
+    @Test(arguments: [CostReportingPeriod.rolling(days: 7), .lastFiveHours, .last24Hours])
+    func `new quota samples follow the current clock while cost tracking is disabled`(
+        period: CostReportingPeriod) throws
+    {
         let settings = testSettingsStore(
             suiteName: "SpendPlanUsageCurrentClock",
             userDefaults: InMemoryUserDefaults(),
@@ -36,19 +38,65 @@ struct SpendPlanUsageSectionTests {
             codexAccountIdentities: [],
             bucketTimeZoneIdentifier: "UTC"))
         controller.refreshDateWindow(now: initial)
-        controller.selectPeriod(.rolling(days: 7))
-        clock.setValue(initial.addingTimeInterval(2))
+        controller.selectPeriod(period)
         let entries = [0.0, 1.0, 3.0].map { seconds in
             PlanUtilizationHistoryEntry(
                 capturedAt: initial.addingTimeInterval(seconds), usedPercent: seconds, resetsAt: nil)
         }
         store.planUtilizationHistory[.antigravity] = PlanUtilizationHistoryBuckets(unscoped: [
+            PlanUtilizationSeriesHistory(name: .antigravityGemini, windowMinutes: 0, entries: [entries[0]]),
+        ])
+        let section = SpendPlanUsageSection(store: store)
+        let published = LockIsolated(false)
+        withObservationTracking {
+            _ = section.displayedHistories(for: .antigravity)
+            _ = section.timeline(for: .antigravity).model
+        } onChange: {
+            published.setValue(true)
+        }
+        let costModel = controller.model
+        let publicationRevision = controller.publication.revision
+        let generation = controller.generation
+        let updatedAt = initial.addingTimeInterval(2)
+        clock.setValue(updatedAt)
+        store.planUtilizationHistory[.antigravity] = PlanUtilizationHistoryBuckets(unscoped: [
             PlanUtilizationSeriesHistory(name: .antigravityGemini, windowMinutes: 0, entries: entries),
         ])
         store.planUtilizationHistoryRevision &+= 1
-        let displayed = SpendPlanUsageSection(store: store).displayedHistories(for: .antigravity)
+        let displayed = section.displayedHistories(for: .antigravity)
+        let timeline = section.timeline(for: .antigravity).model
+
+        #expect(published.value)
         #expect(displayed.first?.entries == Array(entries.prefix(2)))
+        #expect(timeline.points.map(\.capturedAt) == entries.prefix(2).map(\.capturedAt))
+        #expect(controller.reportingDate == updatedAt)
+        #expect(controller.model == costModel)
+        #expect(controller.publication.revision == publicationRevision)
+        #expect(controller.generation == generation)
         #expect(!controller.isRefreshing)
+
+        if period.rollingDuration != nil {
+            let calendar = CostUsageBucketTimeZone.calendar(identifier: "UTC")
+            #expect(timeline.domain == period.bounds(now: updatedAt, calendar: calendar))
+            let ticked = LockIsolated(false)
+            withObservationTracking {
+                _ = section.timeline(for: .antigravity).model.domain
+            } onChange: {
+                ticked.setValue(true)
+            }
+            let historyRevision = store.planUtilizationHistoryRevision
+            let tickedAt = initial.addingTimeInterval(62)
+            clock.setValue(tickedAt)
+            controller.refreshRollingWindow()
+            let advancedTimeline = section.timeline(for: .antigravity).model
+
+            #expect(ticked.value)
+            #expect(advancedTimeline.domain == period.bounds(now: tickedAt, calendar: calendar))
+            #expect(advancedTimeline.points.map(\.capturedAt) == entries.map(\.capturedAt))
+            #expect(store.planUtilizationHistoryRevision == historyRevision)
+            #expect(controller.publication.revision == publicationRevision)
+            #expect(controller.generation == generation)
+        }
     }
 
     @Test

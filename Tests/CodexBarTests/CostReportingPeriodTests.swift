@@ -13,6 +13,82 @@ struct CostReportingPeriodTests {
     }
 
     @Test(arguments: [
+        ("last-5-hours", CostReportingPeriod.lastFiveHours, 5.0),
+        ("last-24-hours", CostReportingPeriod.last24Hours, 24.0),
+    ])
+    func `short selections round trip without becoming day based collector periods`(
+        value: (String, CostReportingPeriod, Double)) throws
+    {
+        #expect(CostReportingPeriod(rawValue: value.0) == value.1)
+        #expect(value.1.rawValue == value.0)
+        #expect(value.1.rollingDuration == value.2 * 3600)
+        #expect(CostReportingPeriod(dayBasedRawValue: value.0) == nil)
+        #expect(CostReportingPeriod.migrated(rawValue: value.0, legacyDays: 90) == .rolling(days: 90))
+        #expect(CostReportingPeriod.migrated(rawValue: value.0, legacyDays: nil) == .rolling(days: 30))
+        let parser = CommandParser(signature: CodexBarCLI._costSignatureForTesting())
+        #expect(try CodexBarCLI.decodeCostReportingPeriod(
+            from: parser.parse(arguments: ["--days", "7", "--period", value.0]),
+            saved: .monthToDate) == .rolling(days: 7))
+    }
+
+    @Test(arguments: [
+        ("rolling:1", CostReportingPeriod.rolling(days: 1)),
+        ("rolling:30", CostReportingPeriod.rolling(days: 30)),
+        ("rolling:999", CostReportingPeriod.rolling(days: 365)),
+        ("month-to-date", CostReportingPeriod.monthToDate),
+        ("all", CostReportingPeriod.allTime),
+    ])
+    func `day based raw selections retain their existing parser semantics`(value: (String, CostReportingPeriod)) {
+        #expect(CostReportingPeriod(rawValue: value.0) == value.1)
+        #expect(CostReportingPeriod(dayBasedRawValue: value.0) == value.1)
+        #expect(value.1.rollingDuration == nil)
+    }
+
+    @Test(arguments: ["", "last-0-hours", "last-05-hours", "last-24-hours ", "rolling:0", "rolling:-1"])
+    func `malformed periods are rejected without expanding the accepted range syntax`(raw: String) {
+        #expect(CostReportingPeriod(rawValue: raw) == nil)
+        #expect(CostReportingPeriod(dayBasedRawValue: raw) == nil)
+    }
+
+    @Test(arguments: ["2026-03-08T12:34:56Z", "2026-11-01T12:34:56Z", "2026-11-01T08:34:56Z"])
+    func `elapsed windows retain exact instants across daylight saving and local midnight`(value: String) {
+        let now = self.date(value).addingTimeInterval(0.625)
+        let periods: [(CostReportingPeriod, Double)] = [(.lastFiveHours, 5), (.last24Hours, 24)]
+        for (period, hours) in periods {
+            let bounds = period.bounds(now: now, calendar: self.calendar)
+            #expect(bounds.lowerBound == now.addingTimeInterval(-hours * 3600))
+            #expect(bounds.upperBound == now)
+            #expect(bounds.upperBound.timeIntervalSince(bounds.lowerBound) == hours * 3600)
+            #expect(bounds == period.bounds(
+                now: now, calendar: CostUsageBucketTimeZone.calendar(identifier: "Asia/Tokyo")))
+            #expect(period.identity(now: now, calendar: self.calendar)
+                != period.identity(now: now.addingTimeInterval(0.125), calendar: self.calendar))
+            #expect(period.entries([self.entry("2026-11-01", cost: 7)], now: now, calendar: self.calendar).isEmpty)
+        }
+        let naturalDay = CostReportingPeriod.rolling(days: 1)
+        #expect(naturalDay.bounds(now: now, calendar: self.calendar).upperBound == self.calendar.startOfDay(for: now))
+        #expect(naturalDay.bounds(now: now, calendar: self.calendar).upperBound != now)
+        #expect(naturalDay.identity(now: now, calendar: self.calendar)
+            == naturalDay.identity(now: now.addingTimeInterval(0.125), calendar: self.calendar))
+    }
+
+    @Test(arguments: [
+        ("2026-03-09T12:00:00Z", "2026-03-08T08:00:00Z", "2026-03-09T07:00:00Z", 23.0),
+        ("2026-11-02T12:00:00Z", "2026-11-01T07:00:00Z", "2026-11-02T08:00:00Z", 25.0),
+    ])
+    func `rolling day selections keep natural day bounds rather than becoming elapsed hours`(
+        value: (String, String, String, Double))
+    {
+        let now = self.date(value.0)
+        let period = CostReportingPeriod.rolling(days: 2)
+        let bounds = period.bounds(now: now, calendar: self.calendar)
+        #expect(bounds.lowerBound == self.date(value.1))
+        #expect(bounds.upperBound == self.date(value.2))
+        #expect(bounds.upperBound.timeIntervalSince(bounds.lowerBound) == value.3 * 3600)
+        #expect(period.days(now: now, calendar: self.calendar) == 2)
+    }
+
+    @Test(arguments: [
         ("2026-01-31T20:00:00Z", 31, "2026-01-01T08:00:00Z"),
         ("2026-02-01T08:00:00Z", 1, "2026-02-01T08:00:00Z"),
         ("2026-02-28T20:00:00Z", 28, "2026-02-01T08:00:00Z"),

@@ -1,5 +1,11 @@
 # Cockpit changes
 
+## 0.8.34 — Short time ranges in Mac Usage Statistics
+
+- Select the last five hours or the last 24 hours in the statistics sidebar. Quota history and hourly spend use the selected interval across midnight and daylight-saving changes.
+- Count timestamped usage and fully contained hourly totals once. Sources that record only daily totals show unavailable values for short periods.
+- Include the selected interval in share cards and JSON exports.
+
 ## 0.8.33 — Member usage overview and centralized settings
 
 - Move member, device assignment, invitation, access and budget controls to Settings.

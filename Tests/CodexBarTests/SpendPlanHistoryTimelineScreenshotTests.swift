@@ -4,20 +4,20 @@ import SwiftUI
 import Testing
 @testable import CodexBar
 
-/// Opt-in layout proof using the same recent observations for three different date axes.
+/// Opt-in layout proof using the same recent observations for rolling-hour and natural-day axes.
 @MainActor
 struct SpendPlanHistoryTimelineScreenshotTests {
     @Test
-    func `render recent quota observations on seven thirty and ninety day axes`() async throws {
+    func `render recent quota observations on short and natural day axes`() async throws {
         guard let path = ProcessInfo.processInfo.environment["CODEXBAR_COCKPIT_PROOF_DIR"],
               !path.isEmpty else { return }
         let directory = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
-        let now = try #require(ISO8601DateFormatter().date(from: "2026-10-15T12:00:00Z"))
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-10-15T02:34:56Z"))
         let reset = now.addingTimeInterval(86400)
-        let offsets: [Double] = [26, 25, 24, 2, 1, 0]
+        let offsets: [Double] = [26, 25, 24, 5, 2, 1, 0]
         let entries = offsets.enumerated().map { index, hours in
             PlanUtilizationHistoryEntry(
                 capturedAt: now.addingTimeInterval(-hours * 3600),
@@ -26,17 +26,21 @@ struct SpendPlanHistoryTimelineScreenshotTests {
         }
         let history = PlanUtilizationSeriesHistory(name: .weekly, windowMinutes: 10080, entries: entries)
         try await CodexBarLocalizationOverride.$appLanguage.withValue("zh-Hans") {
-            for days in [7, 30, 90] {
+            let periods: [(CostReportingPeriod, String)] = [
+                (.lastFiveHours, "5h"), (.last24Hours, "24h"),
+                (.rolling(days: 7), "7d"), (.rolling(days: 30), "30d"), (.rolling(days: 90), "90d"),
+            ]
+            for (period, label) in periods {
                 for width in [CGFloat(600), 920] {
                     let view = HStack(alignment: .top, spacing: 0) {
-                        SpendDashboardPeriodSidebar(selection: .constant(.rolling(days: days)))
+                        SpendDashboardPeriodSidebar(selection: .constant(period))
                         Divider()
                         VStack(alignment: .leading, spacing: 12) {
                             Text(L("Usage & Spend")).font(.title2.weight(.semibold))
                             SpendPlanHistoryTimelineView(
                                 provider: .codex,
                                 histories: [history],
-                                period: .rolling(days: days),
+                                period: period,
                                 referenceDate: now,
                                 calendar: calendar)
                             Spacer(minLength: 0)
@@ -44,7 +48,7 @@ struct SpendPlanHistoryTimelineScreenshotTests {
                         .padding(24)
                     }
                     let png = try await Self.pngData(view, size: CGSize(width: width, height: 460))
-                    try png.write(to: directory.appendingPathComponent("quota-\(days)d-\(Int(width)).png"))
+                    try png.write(to: directory.appendingPathComponent("quota-\(label)-\(Int(width)).png"))
                 }
             }
         }

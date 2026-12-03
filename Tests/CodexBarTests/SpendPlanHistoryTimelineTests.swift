@@ -6,6 +6,123 @@ import Testing
 @MainActor
 struct SpendPlanHistoryTimelineTests {
     @Test(arguments: [
+        (CostReportingPeriod.lastFiveHours, 5.0),
+        (CostReportingPeriod.last24Hours, 24.0),
+    ])
+    func `short windows preserve exact timestamp domains and include both observation boundaries`(
+        example: (CostReportingPeriod, Double)) throws
+    {
+        let now = try Self.date("2026-10-15T02:34:56Z").addingTimeInterval(0.625)
+        let start = now.addingTimeInterval(-example.1 * 3600)
+        let middle = start.addingTimeInterval(3600)
+        let model = try Self.build(
+            [
+                Self.entry(start.addingTimeInterval(-0.001), used: 5),
+                Self.entry(start, used: 10),
+                Self.entry(middle, used: 20),
+                Self.entry(now, used: 30),
+                Self.entry(now.addingTimeInterval(0.001), used: 40),
+            ],
+            period: example.0,
+            now: now,
+            calendar: Self.calendar("UTC"))
+        #expect(model.domain == start...now)
+        #expect(model.domain.upperBound.timeIntervalSince(model.domain.lowerBound) == example.1 * 3600)
+        #expect(model.points.map(\.capturedAt) == [start, middle, now])
+        #expect(model.recordedRange == start...now)
+        let empty = try Self.build([], period: example.0, now: now, calendar: Self.calendar("UTC"))
+        #expect(empty.domain == model.domain)
+        #expect(empty.points.isEmpty)
+        #expect(empty.recordedRange == nil)
+    }
+
+    @Test(arguments: [
+        (CostReportingPeriod.lastFiveHours, "2026-03-08T09:34:56Z", 5.0),
+        (CostReportingPeriod.last24Hours, "2026-03-08T09:34:56Z", 24.0),
+        (CostReportingPeriod.lastFiveHours, "2026-11-01T08:34:56Z", 5.0),
+        (CostReportingPeriod.last24Hours, "2026-11-01T08:34:56Z", 24.0),
+    ])
+    func `short windows measure elapsed hours through daylight saving changes`(
+        example: (CostReportingPeriod, String, Double)) throws
+    {
+        let now = try Self.date(example.1)
+        let start = now.addingTimeInterval(-example.2 * 3600)
+        let model = try Self.build(
+            [Self.entry(start, used: 10), Self.entry(now, used: 20)],
+            period: example.0,
+            now: now,
+            calendar: Self.calendar("America/New_York"))
+        #expect(model.domain == start...now)
+        #expect(model.points.map(\.capturedAt) == [start, now])
+    }
+
+    @Test(arguments: [
+        (CostReportingPeriod.lastFiveHours, 1),
+        (CostReportingPeriod.last24Hours, 4),
+    ])
+    func `short timeline labels retain precise dates and time while axes use subday ticks`(
+        example: (CostReportingPeriod, Int)) throws
+    {
+        try CodexBarLocalizationOverride.$appLanguage.withValue("en") {
+            let now = try Self.date("2026-10-15T02:34:56Z")
+            let view = try SpendPlanHistoryTimelineView(
+                provider: .codex,
+                histories: [],
+                period: example.0,
+                referenceDate: now,
+                calendar: Self.calendar("UTC"))
+            #expect(view.axisHourStride == example.1)
+            let range = view.rangeText(view.model.domain)
+            #expect(range.contains("2026"))
+            #expect(range.contains("56"))
+            #expect(view.axisDateText(now, domain: view.model.domain)
+                != view.axisDateText(now.addingTimeInterval(-3600), domain: view.model.domain))
+        }
+    }
+
+    @Test
+    func `short timeline axis labels distinguish the repeated daylight saving hour`() throws {
+        try CodexBarLocalizationOverride.$appLanguage.withValue("en") {
+            let now = try Self.date("2026-11-01T08:34:56Z")
+            let view = try SpendPlanHistoryTimelineView(
+                provider: .codex,
+                histories: [],
+                period: .lastFiveHours,
+                referenceDate: now,
+                calendar: Self.calendar("America/New_York"))
+            let first = try Self.date("2026-11-01T05:00:00Z")
+            let second = try Self.date("2026-11-01T06:00:00Z")
+            #expect(view.axisDateText(first, domain: view.model.domain)
+                == view.axisDateText(second, domain: view.model.domain))
+            let firstZone = try #require(view.axisTimeZoneText(first, domain: view.model.domain))
+            let secondZone = try #require(view.axisTimeZoneText(second, domain: view.model.domain))
+            #expect(firstZone != secondZone)
+            #expect(firstZone.count <= 5)
+            #expect(secondZone.count <= 5)
+        }
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
+    func `twenty four hour tick labels keep the clock compact without a date prefix`(language: String) throws {
+        try CodexBarLocalizationOverride.$appLanguage.withValue(language) {
+            let now = try Self.date("2026-10-15T02:34:56Z")
+            let view = try SpendPlanHistoryTimelineView(
+                provider: .codex,
+                histories: [],
+                period: .last24Hours,
+                referenceDate: now,
+                calendar: Self.calendar("UTC"))
+            let label = view.axisDateText(now, domain: view.model.domain)
+            #expect(label.contains("34"))
+            #expect(!label.contains("Oct"))
+            #expect(!label.contains("月"))
+            #expect(!label.contains("日"))
+            #expect(label.count <= 10)
+            #expect(view.axisTimeZoneText(now, domain: view.model.domain) == nil)
+        }
+    }
+
+    @Test(arguments: [
         (CostReportingPeriod.rolling(days: 7), "2026-10-09T00:00:00Z"),
         (CostReportingPeriod.rolling(days: 30), "2026-09-16T00:00:00Z"),
         (CostReportingPeriod.rolling(days: 90), "2026-07-18T00:00:00Z"),
