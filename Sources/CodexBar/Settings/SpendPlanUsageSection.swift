@@ -36,7 +36,7 @@ struct SpendPlanUsageSection: View {
     func displayedHistories(for provider: UsageProvider) -> [PlanUtilizationSeriesHistory] {
         let controller = self.store.sharedSpendDashboardController()
         return Self.filterHistories(
-            self.store.planUtilizationHistorySelection(for: provider, readOnly: true).histories,
+            self.sourceHistories(for: provider),
             period: controller.selectedPeriod,
             now: controller.reportingDate,
             calendar: controller.configuration?.bucketCalendar ?? .current)
@@ -59,27 +59,50 @@ struct SpendPlanUsageSection: View {
 
     func timeline(for provider: UsageProvider) -> SpendPlanHistoryTimelineView {
         let controller = self.store.sharedSpendDashboardController()
+        return self.timeline(
+            for: provider,
+            histories: self.sourceHistories(for: provider),
+            referenceDate: controller.reportingDate)
+    }
+
+    private func sourceHistories(for provider: UsageProvider) -> [PlanUtilizationSeriesHistory] {
+        _ = self.store.planUtilizationHistoryRevision
+        return self.store.planUtilizationHistorySelection(for: provider, readOnly: true).histories
+    }
+
+    private func timeline(
+        for provider: UsageProvider,
+        histories: [PlanUtilizationSeriesHistory],
+        referenceDate: Date) -> SpendPlanHistoryTimelineView
+    {
+        let controller = self.store.sharedSpendDashboardController()
         return SpendPlanHistoryTimelineView(
             provider: provider,
-            histories: self.store.planUtilizationHistorySelection(for: provider, readOnly: true).histories,
+            histories: histories,
             snapshot: self.store.snapshot(for: provider.instanceID),
             period: controller.selectedPeriod,
-            referenceDate: controller.reportingDate,
+            referenceDate: referenceDate,
             calendar: controller.configuration?.bucketCalendar ?? .current)
     }
 
     private func history(for provider: UsageProvider) -> some View {
-        let histories = self.displayedHistories(for: provider)
         let controller = self.store.sharedSpendDashboardController()
+        let referenceDate = controller.reportingDate
+        let sourceHistories = self.sourceHistories(for: provider)
+        let histories = Self.filterHistories(
+            sourceHistories,
+            period: controller.selectedPeriod,
+            now: referenceDate,
+            calendar: controller.configuration?.bucketCalendar ?? .current)
         let detailWidth = max(1, self.chartWidth - 32)
         let burndown = QuotaBurndownChartMenuView(
-            provider: provider, histories: histories, width: detailWidth, referenceDate: controller.reportingDate)
+            provider: provider, histories: histories, width: detailWidth, referenceDate: referenceDate)
         return VStack(alignment: .leading, spacing: 10) {
             Text(ProviderDescriptorRegistry.descriptor(for: provider).metadata.displayName)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
-            self.timeline(for: provider)
+            self.timeline(for: provider, histories: sourceHistories, referenceDate: referenceDate)
             DisclosureGroup(L("cockpit_plan_cycle_details")) {
                 if [.codex, .claude, .kiro].contains(provider), burndown.hasSeries {
                     burndown
@@ -90,7 +113,7 @@ struct SpendPlanUsageSection: View {
                     histories: histories,
                     snapshot: self.store.snapshot(for: provider.instanceID),
                     width: detailWidth,
-                    referenceDate: controller.reportingDate,
+                    referenceDate: referenceDate,
                     pointLimit: nil)
             }
             .padding(.horizontal, 16)

@@ -108,6 +108,8 @@ struct CockpitReceiptModel: Equatable, Sendable {
 
     static func scopeLabel(for period: CostReportingPeriod, timeZone: TimeZone) -> String {
         let activity: String = switch period {
+        case .lastFiveHours: L("Last 5 hours")
+        case .last24Hours: L("Last 24 hours")
         case let .rolling(days): L("cockpit_ui_active_last_days", days)
         case .monthToDate: L("cockpit_ui_active_this_month")
         case .allTime: L("cockpit_ui_all_scanned_tasks")

@@ -2,6 +2,8 @@ import Foundation
 
 /// Calendar selection shared by cost surfaces. Day counts are resolved at the operation boundary.
 public enum CostReportingPeriod: Hashable, Sendable, RawRepresentable {
+    case lastFiveHours
+    case last24Hours
     case rolling(days: Int)
     case monthToDate
     case allTime
@@ -11,6 +13,8 @@ public enum CostReportingPeriod: Hashable, Sendable, RawRepresentable {
 
     public init?(rawValue: String) {
         switch rawValue {
+        case "last-5-hours": self = .lastFiveHours
+        case "last-24-hours": self = .last24Hours
         case "month-to-date": self = .monthToDate
         case "all": self = .allTime
         default:
@@ -21,18 +25,36 @@ public enum CostReportingPeriod: Hashable, Sendable, RawRepresentable {
 
     public var rawValue: String {
         switch self {
+        case .lastFiveHours: "last-5-hours"
+        case .last24Hours: "last-24-hours"
         case let .rolling(days): "rolling:\(days)"
         case .monthToDate: "month-to-date"
         case .allTime: "all"
         }
     }
 
+    /// Day-based collectors cannot apportion civil-day summaries to an elapsed-hour window.
+    public init?(dayBasedRawValue: String) {
+        guard let period = Self(rawValue: dayBasedRawValue), period.rollingDuration == nil else { return nil }
+        self = period
+    }
+
+    public var rollingDuration: TimeInterval? {
+        switch self {
+        case .lastFiveHours: 5 * 3600
+        case .last24Hours: 24 * 3600
+        default: nil
+        }
+    }
+
     public static func migrated(rawValue: String?, legacyDays: Int?) -> Self {
-        rawValue.flatMap(Self.init(rawValue:)) ?? .rolling(days: max(1, min(365, legacyDays ?? 30)))
+        rawValue.flatMap(Self.init(dayBasedRawValue:)) ?? .rolling(days: max(1, min(365, legacyDays ?? 30)))
     }
 
     public var label: String {
         switch self {
+        case .lastFiveHours: "Last 5 hours"
+        case .last24Hours: "Last 24 hours"
         case let .rolling(days): days == 1 ? "Today" : "Last \(days) days"
         case .monthToDate: "Month to date"
         case .allTime: "All"
@@ -42,22 +64,28 @@ public enum CostReportingPeriod: Hashable, Sendable, RawRepresentable {
     public func bounds(now: Date, calendar: Calendar = .current, earliest: Date? = nil) -> ClosedRange<Date> {
         let calendar = CostUsageLocalDay.gregorianCalendar(matching: calendar)
         let end = calendar.startOfDay(for: now)
-        let start: Date = switch self {
-        case let .rolling(days): calendar.date(byAdding: .day, value: -(max(1, days) - 1), to: end) ?? end
-        case .monthToDate: calendar.dateInterval(of: .month, for: now)?.start ?? end
-        case .allTime: calendar.startOfDay(for: earliest ?? .distantPast)
+        let start: Date
+        switch self {
+        case .lastFiveHours, .last24Hours:
+            return now.addingTimeInterval(-(self.rollingDuration ?? 0))...now
+        case let .rolling(days): start = calendar.date(byAdding: .day, value: -(max(1, days) - 1), to: end) ?? end
+        case .monthToDate: start = calendar.dateInterval(of: .month, for: now)?.start ?? end
+        case .allTime: start = calendar.startOfDay(for: earliest ?? .distantPast)
         }
         return calendar.startOfDay(for: min(start, end))...end
     }
 
     public func days(now: Date, calendar: Calendar = .current, earliest: Date? = nil) -> Int {
         let bounds = self.bounds(now: now, calendar: calendar, earliest: earliest)
-        return (calendar.dateComponents([.day], from: bounds.lowerBound, to: bounds.upperBound).day ?? 0) + 1
+        let firstDay = calendar.startOfDay(for: bounds.lowerBound)
+        let lastDay = calendar.startOfDay(for: bounds.upperBound)
+        return (calendar.dateComponents([.day], from: firstDay, to: lastDay).day ?? 0) + 1
     }
 
     public func entries(
         _ entries: [CostUsageDailyReport.Entry], now: Date, calendar: Calendar) -> [CostUsageDailyReport.Entry]
     {
+        guard self.rollingDuration == nil else { return [] }
         let bounds = self.bounds(now: now, calendar: calendar)
         let start = CostUsageLocalDay.key(from: bounds.lowerBound, calendar: calendar)
         let end = CostUsageLocalDay.key(from: bounds.upperBound, calendar: calendar)
@@ -69,6 +97,9 @@ public enum CostReportingPeriod: Hashable, Sendable, RawRepresentable {
 
     public func identity(now: Date, calendar: Calendar = .current) -> String {
         let bounds = self.bounds(now: now, calendar: calendar)
+        if self.rollingDuration != nil {
+            return "\(self.rawValue)|\(calendar.timeZone.identifier)|\(now.timeIntervalSinceReferenceDate)"
+        }
         return "\(self.rawValue)|\(calendar.timeZone.identifier)|"
             + "\(CostUsageLocalDay.key(from: bounds.lowerBound, calendar: calendar))|"
             + CostUsageLocalDay.key(from: bounds.upperBound, calendar: calendar)

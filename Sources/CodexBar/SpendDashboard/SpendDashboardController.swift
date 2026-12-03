@@ -1199,9 +1199,13 @@ final class SpendDashboardController {
     private var loadedInputs: [SpendDashboardModel.ProviderInput] = []
     private var loadedInputScopes: [String: SpendDashboardLoadedInputScope] = [:]
     private var loadedAt = Date()
+    private var rollingReportingDate: Date?
     /// Quota samples can arrive independently of a cost refresh, including while costs are disabled.
     var reportingDate: Date {
-        self.nowProvider()
+        // The retained clock publishes minute ticks, while a new quota observation must use
+        // the current instant even when it arrives between those ticks.
+        _ = self.rollingReportingDate
+        return self.nowProvider()
     }
 
     private var lastSuccessfulConfiguration: SpendDashboardConfiguration?
@@ -1664,6 +1668,13 @@ final class SpendDashboardController {
         self.rebuildModel(publish: false)
     }
 
+    /// Visible short windows advance over the retained source history without starting a scan
+    /// or changing the shared publication consumed by calendar and overview surfaces.
+    func refreshRollingWindow(now: Date? = nil) {
+        guard self.selectedPeriod.rollingDuration != nil else { return }
+        self.rebuildModel(publish: false, now: now ?? self.nowProvider())
+    }
+
     func refreshDateWindow(now: Date? = nil) {
         let now = now ?? self.nowProvider()
         let calendar = self.configuration?.bucketCalendar ?? .current
@@ -1709,15 +1720,20 @@ final class SpendDashboardController {
         self.lastRefreshDateWindowAt = nil
         self.lastRefreshDateWindowDayStart = nil
         self.dashboardSnapshotLoadedAt = nil
+        self.rollingReportingDate = nil
         self.publishCurrentState()
     }
 
-    private func rebuildModel(publish: Bool = true) {
+    private func rebuildModel(publish: Bool = true, now: Date? = nil) {
         let configuration = self.configuration
+        // A load can finish after a visible clock tick. Short selections always use the current
+        // display clock so applying that request cannot move their bounds back to its capture time.
+        let projectionDate = now ?? (self.selectedPeriod.rollingDuration == nil ? self.loadedAt : self.nowProvider())
+        self.rollingReportingDate = self.selectedPeriod.rollingDuration == nil ? nil : projectionDate
         self.model = SpendDashboardModel.build(
             inputs: self.loadedInputs,
             reportingPeriod: self.selectedPeriod,
-            now: self.loadedAt,
+            now: projectionDate,
             calendar: configuration?.bucketCalendar ?? .current,
             preferredCurrencyCode: configuration?.preferredCurrencyCode ?? "auto",
             hiddenSourceIDs: Set(configuration?.hiddenSourceIDs ?? []),

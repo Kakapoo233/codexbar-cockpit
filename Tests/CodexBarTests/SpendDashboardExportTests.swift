@@ -14,6 +14,21 @@ struct SpendDashboardExportTests {
                 == "codexbar-spend-all-time.json")
     }
 
+    @Test(arguments: [CostReportingPeriod.lastFiveHours, .last24Hours])
+    func `rolling export includes exact timestamps and hours in its filename`(period: CostReportingPeriod) throws {
+        let now = Date(timeIntervalSince1970: 1_784_179_201)
+        let model = SpendDashboardModel.build(inputs: [], requestedDays: 1, reportingPeriod: period, now: now)
+        let window = try #require(model.rollingWindow)
+        let data = try SpendDashboardJSONExporter.encodedData(model: model, hiddenSourceIDs: [])
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let format = ISO8601DateFormatter()
+        #expect(object["windowStart"] as? String == format.string(from: window.lowerBound))
+        #expect(object["windowEnd"] as? String == format.string(from: now))
+        let hours = period == .lastFiveHours ? 5 : 24
+        #expect(SpendDashboardJSONExporter.defaultFilename(days: model.requestedDays, rollingWindow: window)
+            == "codexbar-spend-last-\(hours)-hours.json")
+    }
+
     @Test
     func `export writes pretty JSON to a file`() throws {
         let now = Date(timeIntervalSince1970: 1_784_179_200)

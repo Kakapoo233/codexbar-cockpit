@@ -3307,3 +3307,7 @@
 "Partial estimated cost (USD)" = "ค่าใช้จ่ายโดยประมาณบางส่วน (USD)";
 "Invitations" = "คำเชิญ";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "ขอให้เจ้าของพื้นที่สร้างคำเชิญใหม่ในส่วน “Members & Devices” ของการตั้งค่า";
+
+"Last 5 hours" = "5 ชั่วโมงที่ผ่านมา";
+"Last 24 hours" = "24 ชั่วโมงที่ผ่านมา";
+"No timestamped usage in this range." = "ไม่มีข้อมูลการใช้งานที่ระบุเวลาในช่วงนี้";

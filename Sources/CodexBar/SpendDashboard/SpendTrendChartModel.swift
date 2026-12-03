@@ -38,6 +38,7 @@ struct SpendTrendChartModel {
     let section: SpendDashboardTrendSection
     let calendar: Calendar
     let unit: Calendar.Component
+    let isRollingWindow: Bool
 
     init(
         group: SpendDashboardModel.CurrencyGroup,
@@ -46,10 +47,20 @@ struct SpendTrendChartModel {
         sourceID: String? = nil,
         overviewInterval: DateInterval? = nil)
     {
-        self.section = section
+        self.isRollingWindow = group.rollingWindow != nil
+        self.section = self.isRollingWindow ? .hourly : section
         self.calendar = group.calendar
         let points: [(source: (id: String, provider: UsageProvider, name: String), date: Date, cost: Double)]
-        if section == .hourly {
+        if let window = group.rollingWindow {
+            self.domain = window
+            self.scope = window
+            self.unit = .hour
+            // Points already contain only in-window usage. Keep the first partial hour even
+            // when its calendar hour starts before the exact rolling boundary.
+            points = group.hourlyPoints.map {
+                (($0.sourceID, $0.provider, $0.providerName), $0.hour, $0.cost)
+            }
+        } else if section == .hourly {
             let day = day ?? Self.focusedDay(nil, group: group) ?? group.chartDomain.lowerBound
             let interval = group.calendar.dateInterval(of: .day, for: day)
                 ?? DateInterval(start: day, duration: 86400)
@@ -116,6 +127,11 @@ struct SpendTrendChartModel {
     }
 
     func emptyStateTitle(group: SpendDashboardModel.CurrencyGroup, sourceID: String?) -> String {
+        if self.isRollingWindow {
+            let sources = group.providers.filter { sourceID == nil || $0.id == sourceID }
+            return !sources.isEmpty && sources.allSatisfy { $0.totalCost == 0 && !$0.costIsLowerBound }
+                ? L("No usage yet") : L("Spend unavailable")
+        }
         guard self.section == .daily,
               self.scope.lowerBound >= group.chartDomain.lowerBound,
               self.scope.upperBound <= group.chartDomain.upperBound else { return L("Spend unavailable") }
@@ -177,6 +193,28 @@ struct SpendTrendChartModel {
     }
 
     var hourlyTicks: [Date] {
+        if self.isRollingWindow {
+            let duration = self.domain.upperBound.timeIntervalSince(self.domain.lowerBound)
+            let step = duration <= 6 * 3600 ? 1 : 4
+            var ticks = [self.domain.lowerBound]
+            var cursor = self.calendar.dateInterval(of: .hour, for: self.domain.lowerBound)?.end
+                ?? self.domain.lowerBound.addingTimeInterval(3600)
+            while cursor < self.domain.upperBound {
+                if cursor.timeIntervalSince(ticks.last ?? cursor) >= TimeInterval(step * 3600) * 0.75 {
+                    ticks.append(cursor)
+                }
+                cursor = self.calendar.date(byAdding: .hour, value: step, to: cursor)
+                    ?? cursor.addingTimeInterval(TimeInterval(step * 3600))
+            }
+            // Endpoints carry the exact minutes; avoid a nearly overlapping penultimate label.
+            if ticks.count > 1,
+               self.domain.upperBound.timeIntervalSince(ticks.last ?? self.domain.lowerBound)
+               < TimeInterval(step * 3600) * 0.5
+            {
+                ticks.removeLast()
+            }
+            return ticks + [self.domain.upperBound]
+        }
         let ticks = stride(from: 0, to: 24, by: 4).compactMap { hour in
             self.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: self.domain.lowerBound)
         }
@@ -185,12 +223,23 @@ struct SpendTrendChartModel {
     }
 
     func hourlyAxisText(_ date: Date) -> String {
-        date == self.domain.upperBound ? "24:00" : Self.clockText(date, calendar: self.calendar)
+        if self.isRollingWindow {
+            let clock = Self.clockText(date, calendar: self.calendar)
+            guard !self.calendar.isDate(self.domain.lowerBound, inSameDayAs: self.domain.upperBound) else {
+                return clock
+            }
+            let format = Date.FormatStyle(
+                locale: codexBarLocalizedLocale(), calendar: self.calendar, timeZone: self.calendar.timeZone)
+                .month(.twoDigits).day(.twoDigits)
+            return "\(date.formatted(format))\n\(clock)"
+        }
+        return date == self.domain.upperBound ? "24:00" : Self.clockText(date, calendar: self.calendar)
     }
 
     var hourlyTimeZoneText: String {
         let start = Self.utcOffsetText(self.domain.lowerBound, timeZone: self.calendar.timeZone)
-        let end = Self.utcOffsetText(self.domain.upperBound.addingTimeInterval(-1), timeZone: self.calendar.timeZone)
+        let endDate = self.isRollingWindow ? self.domain.upperBound : self.domain.upperBound.addingTimeInterval(-1)
+        let end = Self.utcOffsetText(endDate, timeZone: self.calendar.timeZone)
         return start == end ? start : "\(start) → \(end)"
     }
 
@@ -228,7 +277,8 @@ struct SpendTrendChartModel {
     /// Plot padding can resolve to an adjacent date. Daily inspection must refer to a drawn bucket;
     /// hourly gaps within the selected day still distinguish missing data from recorded zero.
     func inspectionDate(at date: Date) -> Date? {
-        guard date >= self.domain.lowerBound, date < self.domain.upperBound else { return nil }
+        guard date >= self.domain.lowerBound,
+              self.isRollingWindow ? date <= self.domain.upperBound : date < self.domain.upperBound else { return nil }
         if self.section == .daily { return self.bucket(at: date)?.date }
         return self.calendar.dateInterval(of: self.unit, for: date)?.start
     }

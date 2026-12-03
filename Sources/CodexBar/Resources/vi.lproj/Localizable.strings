@@ -3306,3 +3306,7 @@
 "Partial estimated cost (USD)" = "Chi phí ước tính một phần (USD)";
 "Invitations" = "Lời mời";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "Hãy yêu cầu chủ sở hữu không gian tạo lời mời mới trong mục “Members & Devices” của phần cài đặt.";
+
+"Last 5 hours" = "5 giờ qua";
+"Last 24 hours" = "24 giờ qua";
+"No timestamped usage in this range." = "Không có dữ liệu sử dụng kèm thời gian trong khoảng này.";

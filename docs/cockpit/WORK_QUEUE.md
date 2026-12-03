@@ -1,9 +1,10 @@
 # Active delivery queue
 
-Updated 2026-11-07. These items are one ongoing local developer-app iteration; source changes alone do not count as installed acceptance.
+Updated 2026-12-03. These items are one ongoing local developer-app iteration; source changes alone do not count as installed acceptance.
 
 | Request | Status | Acceptance |
 | --- | --- | --- |
+| Add five-hour and 24-hour ranges to Mac Usage Statistics | Implemented in 0.8.34 | The sidebar switches quota history, timestamped usage totals and the spend chart to the selected rolling interval. |
 | Move member configuration to Settings and make Members an information page | Installed in Mac 0.8.33; Windows alpha.7 native build verified, installed UI acceptance pending | All member/device assignment, invitations, access and shared-budget controls live in Settings; Members shows recorded usage distribution, device coverage and allocation summaries without inventing missing usage. |
 | Remove local estimated reset dates | Implemented and installed in Mac 0.8.30; Windows source validated | No local historical date in calendar, notices or daily planning, including after cache reload; retain account deadlines and confirmed announcements. |
 | Show remaining duration after the Usage headroom hint | Implemented and installed in 0.8.32 | Same-model average-rate extrapolation with reset excluded, retained menu-bar forecast semantics. |

@@ -840,7 +840,7 @@ extension CodexBarCLI {
         saved: CostReportingPeriod) -> CostReportingPeriod
     {
         if values.options["days"] == nil, let raw = values.options["period"]?.last,
-           CostReportingPeriod(rawValue: raw) == nil
+           CostReportingPeriod(dayBasedRawValue: raw) == nil
         {
             exit(
                 code: .failure,
@@ -851,7 +851,7 @@ extension CodexBarCLI {
         if let raw = values.options["days"]?.last, let days = Int(raw) {
             return .rolling(days: max(1, min(365, days)))
         }
-        let period = values.options["period"]?.last.flatMap(CostReportingPeriod.init(rawValue:)) ?? saved
+        let period = values.options["period"]?.last.flatMap(CostReportingPeriod.init(dayBasedRawValue:)) ?? saved
         if period == .allTime, values.options["remote"] != nil || values.flags.contains("summaryOnly") {
             Self.exit(
                 code: .failure,

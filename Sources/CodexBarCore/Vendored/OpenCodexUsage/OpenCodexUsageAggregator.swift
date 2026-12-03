@@ -35,8 +35,8 @@ enum OpenCodexUsageAggregator {
     /// Pricing context is resolved once per call and shared by every entry: `modelsDevCatalog` is the models.dev
     /// catalog and `customPricingOverlay` the app-level custom-pricing overlay file. Callers that aggregate several
     /// providers (see `OpenCodexUsageFanOut`) resolve both once and pass them in; when either is nil it is resolved
-    /// here once. Each windowed entry is priced exactly once and that price feeds the day, session, hour and model
-    /// accumulators, so output is identical to pricing inside each merge — without a catalog/overlay lookup per call.
+    /// here once. Each windowed entry is priced exactly once and that price feeds the day, session, hour, exact-time
+    /// and model accumulators, without a catalog/overlay lookup per call.
     static func snapshot(
         entries: [OpenCodexUsageEntry],
         now: Date,
@@ -80,8 +80,11 @@ enum OpenCodexUsageAggregator {
         var daysByKey: [String: DayAccumulator] = [:]
         var sessions: [String: SessionAccumulator] = [:]
         var hoursByStart: [Date: CostUsageTemporalTotals] = [:]
+        var quotaSlices: [CostUsageTimedEntry] = []
+        var sliceTimestamp: Date?
+        var sliceTotals = CostUsageTemporalTotals()
         // `windowed` is sorted by timestamp, so the day/hour memos hit on almost every entry; a miss only costs one
-        // Calendar interval lookup. Price once per entry and reuse it for the day, session and hour merges.
+        // Calendar interval lookup. Fold equal event times in order without another per-request dictionary.
         var windowTokens = CostUsageDailyReport.OptionalCountAccumulator()
         var dayMemo = CostUsageLocalDayKeyMemo()
         var hourMemo = CostUsageHourStartMemo()
@@ -108,6 +111,16 @@ enum OpenCodexUsageAggregator {
             var hourBucket = hoursByStart[hour] ?? CostUsageTemporalTotals()
             hourBucket.add(totalTokens: entry.resolvedTotalCount.value, costUSD: cost)
             hoursByStart[hour] = hourBucket
+
+            if let previousTimestamp = sliceTimestamp, previousTimestamp != entry.timestamp {
+                quotaSlices.append(sliceTotals.timedEntry(timestamp: previousTimestamp))
+                sliceTotals = CostUsageTemporalTotals()
+            }
+            sliceTimestamp = entry.timestamp
+            sliceTotals.add(totalTokens: entry.resolvedTotalCount.value, costUSD: cost)
+        }
+        if let sliceTimestamp {
+            quotaSlices.append(sliceTotals.timedEntry(timestamp: sliceTimestamp))
         }
 
         let daily = daysByKey.keys.sorted().compactMap { key -> CostUsageDailyReport.Entry? in
@@ -168,6 +181,7 @@ enum OpenCodexUsageAggregator {
             daily: daily,
             sessions: Array(sessionRows.prefix(64)),
             hourly: hourly,
+            quotaSlices: quotaSlices,
             updatedAt: now)
     }
 

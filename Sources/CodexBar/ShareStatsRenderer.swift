@@ -71,7 +71,11 @@ enum ShareStatsExporter {
         }
     }
 
-    private static func defaultFilename(_ payload: ShareStatsPayload) -> String {
-        "codexbar-subscriptions-last-\(payload.days)-days.png"
+    static func defaultFilename(_ payload: ShareStatsPayload) -> String {
+        if let window = payload.rollingWindow {
+            let hours = Int(window.upperBound.timeIntervalSince(window.lowerBound) / 3600)
+            return "codexbar-subscriptions-last-\(hours)-hours.png"
+        }
+        return "codexbar-subscriptions-last-\(payload.days)-days.png"
     }
 }

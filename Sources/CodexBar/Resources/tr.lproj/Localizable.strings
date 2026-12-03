@@ -3306,3 +3306,7 @@
 "Partial estimated cost (USD)" = "Tahmini kısmi maliyet (USD)";
 "Invitations" = "Davetler";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "Alan sahibinden ayarlardaki “Members & Devices” bölümünde yeni bir davet oluşturmasını isteyin.";
+
+"Last 5 hours" = "Son 5 saat";
+"Last 24 hours" = "Son 24 saat";
+"No timestamped usage in this range." = "Bu aralıkta zaman damgalı kullanım verisi yok.";

@@ -7,8 +7,10 @@ import Testing
 /// Verify the sidebar's production Binding and independent content scroll using isolated history.
 @MainActor
 struct SpendDashboardRangeInteractionTests {
-    @Test
-    func `sidebar binding updates days and cost while content scrolls within its separate frame`() async throws {
+    @Test(arguments: [true, false])
+    func `sidebar binding updates days and cost while content scrolls within its separate frame`(
+        showsTimeZoneControls: Bool) async throws
+    {
         try await CodexBarLocalizationOverride.$appLanguage.withValue("en") {
             let settings = testSettingsStore(
                 suiteName: "SpendDashboardRangeInteraction",
@@ -58,7 +60,8 @@ struct SpendDashboardRangeInteractionTests {
             try await SpendDashboardStateWait.until {
                 !controller.isRefreshing && !controller.model.groups.isEmpty
             }
-            let pane = SpendDashboardPane(settings: settings, store: store)
+            let pane = SpendDashboardPane(
+                settings: settings, store: store, showsTimeZoneControls: showsTimeZoneControls)
             let sidebar = pane.rangeSidebar
             let host = NSHostingView(rootView: pane
                 .environment(\.cockpitPageActive, false)
@@ -90,15 +93,18 @@ struct SpendDashboardRangeInteractionTests {
             try await Self.settle(host)
             #expect(scroll.contentView.bounds.origin.y > before.y)
             #expect(scroll.convert(scroll.bounds, to: host) == frame)
-            let examples: [(Int, CostReportingPeriod, Int, Double)] = [
-                (0, .rolling(days: 7), 7, 1),
-                (1, .rolling(days: 30), 30, 7),
-                (2, .rolling(days: 90), 90, 15),
-                (3, .monthToDate, 15, 3),
-                (4, .allTime, 121, 31),
-                (0, .rolling(days: 7), 7, 1),
+            let examples: [(CostReportingPeriod, Int, Double?)] = [
+                (.lastFiveHours, 1, nil),
+                (.last24Hours, 2, nil),
+                (.rolling(days: 7), 7, 1),
+                (.rolling(days: 30), 30, 7),
+                (.rolling(days: 90), 90, 15),
+                (.monthToDate, 15, 3),
+                (.allTime, 121, 31),
+                (.lastFiveHours, 1, nil),
+                (.rolling(days: 7), 7, 1),
             ]
-            for (_, period, days, cost) in examples {
+            for (period, days, cost) in examples {
                 sidebar.selection = period
                 try await Self.settle(host)
                 #expect(controller.selectedPeriod == period)
@@ -107,13 +113,19 @@ struct SpendDashboardRangeInteractionTests {
                 #expect(controller.model.groups.count == 1)
                 #expect(group.currencyCode == "USD")
                 #expect(group.totalCost == cost)
+                if period.rollingDuration != nil {
+                    #expect(group.totalTokens == nil)
+                    #expect(group.chartDomain == period.bounds(now: now, calendar: configuration.bucketCalendar))
+                }
                 #expect(sidebar.selection == period)
             }
         }
     }
 
-    @Test
-    func `sidebar binding filters quota samples and the selected calendar domain`() async throws {
+    @Test(arguments: [true, false])
+    func `sidebar binding filters quota samples and the selected timestamp domain`(
+        showsTimeZoneControls: Bool) async throws
+    {
         try await CodexBarLocalizationOverride.$appLanguage.withValue("en") {
             let settings = testSettingsStore(
                 suiteName: "SpendDashboardWholePaneRangeInteraction",
@@ -139,12 +151,20 @@ struct SpendDashboardRangeInteractionTests {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
             let today = calendar.startOfDay(for: now)
-            let entries = try [1, 10, 25, 60, 120].enumerated().map { index, offset in
+            var entries = try [1, 10, 25, 60, 120].enumerated().map { index, offset in
                 try PlanUtilizationHistoryEntry(
                     capturedAt: #require(calendar.date(byAdding: .day, value: -offset, to: today)),
                     usedPercent: Double((index + 1) * 10),
                     resetsAt: nil)
             }
+            entries.append(contentsOf: [25.0, 24, 6, 5, 1, 0].enumerated().map { index, hours in
+                PlanUtilizationHistoryEntry(
+                    capturedAt: now.addingTimeInterval(-hours * 3600),
+                    usedPercent: Double(60 + index),
+                    resetsAt: nil)
+            })
+            entries.append(PlanUtilizationHistoryEntry(
+                capturedAt: now.addingTimeInterval(0.001), usedPercent: 90, resetsAt: nil))
             // A zero-cadence pool preserves exactly these capture dates. No synthetic reset windows
             // or gap-fill samples can make the expected range counts ambiguous.
             store.planUtilizationHistory[.antigravity] = PlanUtilizationHistoryBuckets(unscoped: [
@@ -178,7 +198,8 @@ struct SpendDashboardRangeInteractionTests {
             controller.selectPeriod(.rolling(days: 7))
             controller.update(configuration: configuration)
             controller.refreshDateWindow(now: now)
-            let pane = SpendDashboardPane(settings: settings, store: store)
+            let pane = SpendDashboardPane(
+                settings: settings, store: store, showsTimeZoneControls: showsTimeZoneControls)
             let sidebar = pane.rangeSidebar
             let host = NSHostingView(rootView: pane
                 .environment(\.cockpitPageActive, false)
@@ -197,15 +218,18 @@ struct SpendDashboardRangeInteractionTests {
             }
             try await Self.settle(host)
             try await SpendDashboardStateWait.until { !controller.isRefreshing }
-            let examples: [(Int, CostReportingPeriod, Int)] = [
-                (0, .rolling(days: 7), 1),
-                (1, .rolling(days: 30), 3),
-                (2, .rolling(days: 90), 4),
-                (3, .monthToDate, 2),
-                (4, .allTime, 5),
-                (0, .rolling(days: 7), 1),
+            let examples: [(CostReportingPeriod, Int)] = [
+                (.lastFiveHours, 3),
+                (.last24Hours, 5),
+                (.rolling(days: 7), 7),
+                (.rolling(days: 30), 9),
+                (.rolling(days: 90), 10),
+                (.monthToDate, 8),
+                (.allTime, 11),
+                (.lastFiveHours, 3),
+                (.rolling(days: 7), 7),
             ]
-            for (_, period, sampleCount) in examples {
+            for (period, sampleCount) in examples {
                 sidebar.selection = period
                 try await Self.settle(host)
                 #expect(controller.selectedPeriod == period)
@@ -216,8 +240,14 @@ struct SpendDashboardRangeInteractionTests {
                 #expect(timeline.points.count == sampleCount)
                 let earliest = try #require(entries.map(\.capturedAt).min())
                 let expectedBounds = period.bounds(now: now, calendar: calendar, earliest: earliest)
-                let expectedEnd = try #require(calendar.date(byAdding: .day, value: 1, to: today))
+                let expectedEnd = try period.rollingDuration != nil
+                    ? now : #require(calendar.date(byAdding: .day, value: 1, to: today))
                 #expect(timeline.domain == expectedBounds.lowerBound...expectedEnd)
+                if let duration = period.rollingDuration {
+                    let expectedDates = duration == 5 * 3600 ? [5.0, 1, 0] : [24.0, 6, 5, 1, 0]
+                    #expect(timeline.points.map(\.capturedAt)
+                        == expectedDates.map { now.addingTimeInterval(-$0 * 3600) })
+                }
             }
         }
     }

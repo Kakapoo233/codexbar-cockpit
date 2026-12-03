@@ -3302,3 +3302,7 @@
 "Partial estimated cost (USD)" = "Custo estimado parcial (USD)";
 "Invitations" = "Convites";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "Pídelle á persoa propietaria do espazo que xere un novo convite na sección «Members & Devices» da configuración.";
+
+"Last 5 hours" = "Últimas 5 horas";
+"Last 24 hours" = "Últimas 24 horas";
+"No timestamped usage in this range." = "Non hai datos de uso con marca de tempo neste intervalo.";

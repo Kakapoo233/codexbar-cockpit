@@ -108,7 +108,8 @@ struct CockpitStatisticsInteractionTests {
             let statistics = SpendDashboardPane(settings: settings, store: store, showsTimeZoneControls: false)
             let sidebar = statistics.rangeSidebar
             let periods: [CostReportingPeriod] = [
-                .rolling(days: 7), .rolling(days: 30), .rolling(days: 90), .monthToDate, .allTime,
+                .lastFiveHours, .last24Hours, .rolling(days: 7), .rolling(days: 30), .rolling(days: 90), .monthToDate,
+                .allTime,
             ]
             for page in [CockpitPanelPage.usage, .statistics, .calendar, .statistics] {
                 navigation.page = page

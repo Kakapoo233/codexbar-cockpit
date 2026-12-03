@@ -3304,3 +3304,7 @@
 "Partial estimated cost (USD)" = "Частичная оценка стоимости (USD)";
 "Invitations" = "Приглашения";
 "Ask the space owner to generate a new invitation in Settings under Members & Devices." = "Попросите владельца пространства создать новое приглашение в разделе «Members & Devices» в настройках.";
+
+"Last 5 hours" = "Последние 5 часов";
+"Last 24 hours" = "Последние 24 часа";
+"No timestamped usage in this range." = "В этом интервале нет данных об использовании с отметкой времени.";

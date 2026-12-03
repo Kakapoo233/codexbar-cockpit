@@ -268,6 +268,7 @@ struct SpendDashboardModel: Equatable, Sendable {
         let totalCost: Double?
         let coveredDayCount: Int
         let chartDomain: ClosedRange<Date>
+        let rollingWindow: ClosedRange<Date>?
         let modelHistoryCompleteness: ModelHistoryCompleteness
         let incompleteModelProviders: Set<UsageProvider>
         let tokenMix: CostUsageTokenMix
@@ -324,7 +325,8 @@ struct SpendDashboardModel: Equatable, Sendable {
             sessions: [SessionRow] = [],
             selectedDay: Date? = nil,
             hourlyPoints: [HourlyPoint] = [],
-            timeZone: TimeZone = .current)
+            timeZone: TimeZone = .current,
+            rollingWindow: ClosedRange<Date>? = nil)
         {
             self.currencyCode = currencyCode
             self.providers = providers
@@ -335,6 +337,7 @@ struct SpendDashboardModel: Equatable, Sendable {
             self.totalCost = totalCost
             self.coveredDayCount = coveredDayCount
             self.chartDomain = chartDomain
+            self.rollingWindow = rollingWindow
             self.modelHistoryCompleteness = modelHistoryCompleteness
             self.incompleteModelProviders = incompleteModelProviders
             self.tokenMix = tokenMix
@@ -390,6 +393,7 @@ struct SpendDashboardModel: Equatable, Sendable {
     let availableSources: [SourceFilterItem]
     let tokenActivity: [TokenActivityPoint]
     let selectedDay: Date?
+    let rollingWindow: ClosedRange<Date>?
 
     static let tokenActivityDayCount = 365
 
@@ -398,13 +402,15 @@ struct SpendDashboardModel: Equatable, Sendable {
         groups: [CurrencyGroup],
         availableSources: [SourceFilterItem] = [],
         tokenActivity: [TokenActivityPoint] = [],
-        selectedDay: Date? = nil)
+        selectedDay: Date? = nil,
+        rollingWindow: ClosedRange<Date>? = nil)
     {
         self.requestedDays = requestedDays
         self.groups = groups
         self.availableSources = availableSources
         self.tokenActivity = tokenActivity
         self.selectedDay = selectedDay
+        self.rollingWindow = rollingWindow
     }
 
     static func build(
@@ -453,6 +459,24 @@ struct SpendDashboardModel: Equatable, Sendable {
         }
         let period = reportingPeriod
             ?? (requestedDays >= SpendDashboardSource.scanDays ? .allTime : .rolling(days: max(1, requestedDays)))
+        if period.rollingDuration != nil {
+            let bounds = period.bounds(now: now, calendar: calculationCalendar)
+            let groups = Dictionary(grouping: classifiedInputs, by: { $0.currencyCode })
+                .map { currencyCode, inputs in
+                    Self.buildRollingCurrencyGroup(
+                        currencyCode: currencyCode,
+                        inputs: inputs,
+                        aggregateIDs: aggregateIDs,
+                        window: bounds,
+                        calendar: calculationCalendar)
+                }
+                .sorted { $0.currencyCode < $1.currencyCode }
+            return Self(
+                requestedDays: period.days(now: now, calendar: calculationCalendar),
+                groups: groups,
+                availableSources: availableSources,
+                rollingWindow: bounds)
+        }
         let earliest = aggregateInputs.flatMap { input in
             input.snapshot.daily.compactMap {
                 Self.day($0.date, provider: input.provider, displayCalendar: calculationCalendar)
@@ -508,7 +532,7 @@ struct SpendDashboardModel: Equatable, Sendable {
         return filtered
     }
 
-    private struct ClassifiedInput {
+    struct ClassifiedInput {
         let currencyCode: String
         let input: ProviderInput
         let costMultiplier: Double
@@ -1400,7 +1424,7 @@ struct SpendDashboardModel: Equatable, Sendable {
         return last - first + 1
     }
 
-    private static func day(
+    static func day(
         _ rawValue: String,
         provider: UsageProvider,
         displayCalendar: Calendar) -> Date?
@@ -1428,7 +1452,7 @@ struct SpendDashboardModel: Equatable, Sendable {
         return displayCalendar.startOfDay(for: date)
     }
 
-    private static func bucketCalendar(for provider: UsageProvider, displayCalendar: Calendar) -> Calendar {
+    static func bucketCalendar(for provider: UsageProvider, displayCalendar: Calendar) -> Calendar {
         // Provider-specific by design: mistral openrouter xai display calendar
         guard provider == .mistral || provider == .openrouter || provider == .xai else { return displayCalendar }
         // Mistral, OpenRouter, and xAI label daily buckets and snapshot coverage by UTC day. Map each UTC boundary into
@@ -1632,35 +1656,5 @@ struct SpendDashboardModel: Equatable, Sendable {
             }
             return points
         }
-    }
-}
-
-extension SpendDashboardModel.CurrencyGroup {
-    var incompleteRequestCount: Int {
-        CostUsageIncompleteRequests.sum(self.providers.map(\.incompleteRequestCount))
-    }
-
-    var pricedProviderCount: Int {
-        self.providers.count { $0.totalCost != nil }
-    }
-
-    var hasPartialCost: Bool {
-        if self.incompleteRequestCount > 0 { return true }
-        if self.providers.contains(where: \.costIsLowerBound) { return true }
-        let values = self.providers.map(\.totalCost)
-        return values.contains { $0 != nil } && values.contains { $0 == nil }
-    }
-
-    var hasPartialTokens: Bool {
-        if self.incompleteRequestCount > 0 { return true }
-        if self.providers.contains(where: \.tokensAreLowerBound) { return true }
-        let values = self.providers.map(\.totalTokens)
-        return values.contains { $0 != nil } && values.contains { $0 == nil }
-    }
-
-    /// Distinguishes "one subscription of several has no price" from "this subscription's own spend
-    /// is a floor", so the caption never reports `1 of 1 subscriptions have spend`.
-    var hasUnpricedProviders: Bool {
-        self.pricedProviderCount < self.providers.count
     }
 }
